@@ -1067,3 +1067,161 @@ TEST_CASE("known answers with an employer", "[employer][kat]")
     INFO(std::format("{:016x}", hash));
     REQUIRE(hash == 0x0a2d0979aa9ce719ULL);
 }
+
+// ---------------------------------------------------------------------------
+// Pets
+// ---------------------------------------------------------------------------
+
+TEST_CASE("pets are off by default and then change nothing", "[pets]")
+{
+    const auto& gen = psg::instance();
+    const auto plain = gen.get_persona(request_for("DE"), seed_a);
+    REQUIRE_FALSE(plain.pets.has_value());
+    REQUIRE(plain.to_json().find("\"pets\"") == std::string::npos);
+    for (std::uint64_t seed = 0; seed < 200; ++seed)
+    {
+        persona_request request;
+        const auto p = gen.get_persona(request, seed);
+        request.pets = dasmig::household_pets_request{};
+        auto with = gen.get_persona(request, seed);
+        REQUIRE(with.pets.has_value());
+        REQUIRE(with.pets->country_code == p.country_info.cca2);
+        for (const auto& pet : with.pets->pets) REQUIRE(pet.country_code == p.country_info.cca2);
+        with.pets.reset();
+        REQUIRE(without_signature(with.to_json()) == without_signature(p.to_json()));
+        REQUIRE(with.signature().data != p.signature().data);
+    }
+}
+
+TEST_CASE("pets follow the home: fewer dogs in flats", "[pets][home]")
+{
+    const auto& gen = psg::instance();
+    const auto dog_share = [&](dasmig::dwelling_type type)
+    {
+        auto request = request_for("US");
+        request.ages = dasmig::age_range{.min = 30, .max = 60};
+        request.home = dasmig::property_request{};
+        request.home->type = type;
+        request.pets = dasmig::household_pets_request{};
+        int dogs = 0;
+        constexpr int draws = 1500;
+        for (std::uint64_t seed = 0; seed < draws; ++seed)
+        {
+            const auto p = gen.get_persona(request, seed);
+            dogs += std::ranges::any_of(p.pets->pets, [](const dasmig::pet& x) { return x.species == dasmig::pet_species::dog; }) ? 1 : 0;
+        }
+        return dogs / double{draws};
+    };
+    const double house = dog_share(dasmig::dwelling_type::detached);
+    const double flat = dog_share(dasmig::dwelling_type::flat_small);
+    INFO(house << " " << flat);
+    REQUIRE(house > flat + 0.1);
+}
+
+TEST_CASE("the pet request's own fields pass through", "[pets]")
+{
+    const auto& gen = psg::instance();
+    auto request = request_for("ES");
+    request.pets = dasmig::household_pets_request{};
+    request.pets->country = "US";   // replaced by the persona's
+    request.pets->area = "rural";   // kept
+    request.pets->language = "de";  // kept
+    request.pets->safe = true;      // kept
+    int named = 0;
+    for (std::uint64_t seed = 0; seed < 200; ++seed)
+    {
+        const auto p = gen.get_persona(request, seed);
+        REQUIRE(p.pets->country_code == "ES");
+        REQUIRE(p.pets->area == "rural");
+        for (const auto& pet : p.pets->pets)
+        {
+            if (pet.chip) REQUIRE(pet.chip->prefix == 999);
+            ++named;
+        }
+        REQUIRE(gen.get_persona(request, seed).to_json() == p.to_json());
+    }
+    REQUIRE(named > 0);
+}
+
+TEST_CASE("every supported country can have pets, with a home and a family", "[pets]")
+{
+    const auto& gen = psg::instance();
+    for (const auto code : psg::supported_countries())
+    {
+        auto request = request_for(std::string{code});
+        request.home = dasmig::property_request{};
+        request.relations = dasmig::family_request{.up = 1, .down = 2};
+        request.pets = dasmig::household_pets_request{};
+        for (std::uint64_t seed = 0; seed < 20; ++seed)
+        {
+            const auto p = gen.get_persona(request, seed);
+            REQUIRE(p.pets->country_code == code);
+        }
+        // A child, whose household is its parents'.
+        request.ages = dasmig::age_range{.min = 2, .max = 12};
+        request.relations.reset();
+        REQUIRE_NOTHROW(gen.get_persona(request, 1));
+    }
+}
+
+TEST_CASE("pets in JSON come after the rest, as an array", "[pets][output]")
+{
+    const auto& gen = psg::instance();
+    auto request = request_for("GB");
+    request.home = dasmig::property_request{};
+    request.employer = dasmig::company_request{};
+    request.pets = dasmig::household_pets_request{};
+    const auto json = gen.get_persona(request, 7).to_json();
+    const auto home = json.find("\"home\":{");
+    const auto employer = json.find("\"employer\":");
+    const auto pets = json.find("\"pets\":[");
+    REQUIRE(home < employer);
+    REQUIRE(employer < pets);
+    REQUIRE(pets < json.rfind("\"signature\":"));
+}
+
+TEST_CASE("pets come from the generator's own instance", "[pets][loading]")
+{
+    dasmig::ptg no_pets;
+    const psg own{psg::sources{.pet = &no_pets}};
+    auto with = request_for("FR");
+    with.pets = dasmig::household_pets_request{};
+    REQUIRE_THROWS(own.get_persona(with, 1));
+    REQUIRE_NOTHROW(own.get_persona(request_for("FR"), 1));
+}
+
+TEST_CASE("pets: a persona batch with them is the same for any thread count", "[pets][batch]")
+{
+    const auto& gen = psg::instance();
+    auto request = persona_request{};
+    request.pets = dasmig::household_pets_request{};
+    const auto one = gen.get_persona_batch(request, {.count = 200, .threads = 1}, 7);
+    const auto many = gen.get_persona_batch(request, {.count = 200, .threads = 4}, 7);
+    REQUIRE(one.size() == many.size());
+    for (std::size_t i = 0; i < one.size(); ++i) REQUIRE(one[i].to_json() == many[i].to_json());
+}
+
+TEST_CASE("known answers with pets", "[pets][kat]")
+{
+    const auto& gen = psg::instance();
+    auto request = request_for("BR");
+    request.person_sex = dasmig::sex::female;
+    request.ages = dasmig::age_range{.min = 30, .max = 40};
+    request.pets = dasmig::household_pets_request{};
+    std::uint64_t seed = 0;
+    while (gen.get_persona(request, seed).pets->pets.empty()) ++seed;
+    const auto p = gen.get_persona(request, seed);
+    INFO(p.to_json());
+    REQUIRE(seed == 1);
+    REQUIRE(p.pets->to_string() == "BR, city, 1 dog and 1 cat: Shiloh (dog), Charlie (cat)");
+
+    std::uint64_t hash = 0xcbf29ce484222325ULL;
+    persona_request drawn;
+    drawn.pets = dasmig::household_pets_request{};
+    for (std::uint64_t s = 0; s < 500; ++s)
+    {
+        hash = dasmig::core::hash_combine(hash, dasmig::core::fnv1a64(gen.get_persona(drawn, s).to_json()));
+    }
+    INFO(std::format("{:016x}", hash));
+    REQUIRE(hash == 0xe82069be30346230ULL);
+}

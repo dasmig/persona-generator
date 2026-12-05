@@ -32,8 +32,9 @@ assert.equal(personas.financeDataHash, '2ef270849d0c325c');
 assert.equal(personas.propertyDataHash, 'df6af68d1dd6d658');
 assert.equal(personas.relationshipDataHash, 'a4516485553c1cc1');
 assert.equal(personas.companyDataHash, '5fa2cadd5c7a71af');
+assert.equal(personas.petDataHash, '425615c8aa5e1ccb');
 assert.equal(personas.versions['persona-generator'].startsWith('v'), true, JSON.stringify(personas.versions));
-assert.equal(Object.keys(personas.versions).length, 15);
+assert.equal(Object.keys(personas.versions).length, 16);
 assert.ok(Object.isFrozen(personas) && Object.isFrozen(personas.countries));
 
 // Known answers.
@@ -169,6 +170,29 @@ for (let s = 0; s < 60; ++s) {
 assert.ok(!('employer' in personas.generate({ seed: 1 })));
 for (const [request, type, pattern] of [
   [{ employer: 'yes' }, TypeError, /employer must be a boolean/],
+]) assert.throws(() => personas.generate(request), type, JSON.stringify(request));
+
+// Pets: off by default, and nothing else changes when they are on.
+const petRequest = { country: 'BR', sex: 'female', ages: { min: 30, max: 40 }, pets: true, safe: true };
+const withPets = personas.generate({ ...petRequest, seed: 1 });
+assert.ok(Array.isArray(withPets.pets) && withPets.pets.length > 0);
+for (const pet of withPets.pets) {
+  assert.equal(pet.country_code, 'BR');
+  if (pet.chip) assert.equal(pet.chip.prefix, 999);
+}
+assert.deepEqual(withPets.pets.map(pet => [pet.species, pet.name]), [['dog', 'Shiloh'], ['cat', 'Charlie']]);
+const { pets: p_, signature: ps_, ...withoutPets } = withPets;
+const { signature: ps2_, ...petless } = personas.generate({ ...petRequest, pets: undefined, safe: undefined, seed: 1 });
+assert.deepEqual(withoutPets, petless);
+hash = 0xcbf29ce484222325n;
+for (let s = 0; s < 500; ++s) {
+  const json = personas.generateJson({ pets: true, seed: s }).replace(/"admin1":"(?:[^"\\]|\\.)*"/, '"admin1":""');
+  for (const byte of encoder.encode(json)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & mask;
+}
+assert.equal(hash.toString(16), '598466865339e085');
+assert.ok(!('pets' in personas.generate({ seed: 1 })));
+for (const [request, type, pattern] of [
+  [{ pets: 'yes' }, TypeError, /pets must be a boolean/],
 ]) assert.throws(() => personas.generate(request), type, JSON.stringify(request));
 
 // Admin1 names are embedded.

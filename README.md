@@ -44,23 +44,25 @@ These apply when a request asks for `identity` or `finance`. Without them, a per
 
 - **An Employer, When Asked**. Set `employer` to also get the company the persona works for from [company-generator](https://github.com/dasmig/company-generator): its name, industry, size, legal form, founding date, registration numbers and domain. A business is drawn by its staff, in the persona's country, in an industry that employs the persona's occupation (a farm worker's employer is a farm). A persona who is not employed has none. Off by default; turning it on changes nothing else.
 
+- **Pets, When Asked**. Set `pets` to also get the household's pets from [pet-generator](https://github.com/dasmig/pet-generator): whether it keeps a dog, a cat or another pet, how many, and each one's breed, sex, age, colour, name and microchip. The odds follow the persona's country and city, the home's dwelling type with `home` (fewer dogs in flats) and the family's household with `relations`; many households keep none. Off by default; turning it on changes nothing else.
+
 - **Deterministic Seeding**. `get_persona(request, seed)` is a pure function of the request, the seed and the data, and `persona::seed()` replays a previous persona. Each library draws from its own stream split from the seed, so forcing one choice does not shift the others.
 
 - **Identical Everywhere**. A seed gives the same result on every compiler, standard library and CPU (GCC, Clang, MSVC, Emscripten; x86-64 and ARM64), checked by known-answer tests.
 
-- **JSON and Replay**. `to_json()` writes every library's result as that library writes it; `signature()` records the seed and a hash of the data of all eight libraries and the request (and id-generator's, finance-generator's, property-generator's and relationship-generator's, or company-generator's, for a persona with papers, a wallet, a home or an employer).
+- **JSON and Replay**. `to_json()` writes every library's result as that library writes it; `signature()` records the seed and a hash of the data of all eight libraries and the request (and id-generator's, finance-generator's, property-generator's and relationship-generator's, company-generator's or pet-generator's, for a persona with papers, a wallet, a home, an employer or pets).
 
 - **Your Data**. The generator holds no data of its own. It calls the instances of the libraries, so their tiers (`lite`, `full`) and layers (`extend()`) are the persona's. Construct a `psg` over your own instances to use different data side by side.
 
 ## Integration
 
-[`personagen.hpp`](https://github.com/dasmig/persona-generator/blob/main/dasmig/personagen.hpp) is the library [released here](https://github.com/dasmig/persona-generator/releases). It composes these libraries, which must be on the include path (with `dasmig-core` in each): [biodata](https://github.com/dasmig/biodata-generator), [birth](https://github.com/dasmig/birth-generator), [city](https://github.com/dasmig/city-generator), [company](https://github.com/dasmig/company-generator), [country](https://github.com/dasmig/country-generator), [entity](https://github.com/dasmig/entity-generator), [finance](https://github.com/dasmig/finance-generator), [id](https://github.com/dasmig/id-generator), [interest](https://github.com/dasmig/interest-generator), [name](https://github.com/dasmig/name-generator), [occupation](https://github.com/dasmig/occupation-generator), [property](https://github.com/dasmig/property-generator), [relationship](https://github.com/dasmig/relationship-generator) and [trait](https://github.com/dasmig/trait-generator). The release notes list the versions it was tested with. Add
+[`personagen.hpp`](https://github.com/dasmig/persona-generator/blob/main/dasmig/personagen.hpp) is the library [released here](https://github.com/dasmig/persona-generator/releases). It composes these libraries, which must be on the include path (with `dasmig-core` in each): [biodata](https://github.com/dasmig/biodata-generator), [birth](https://github.com/dasmig/birth-generator), [city](https://github.com/dasmig/city-generator), [company](https://github.com/dasmig/company-generator), [country](https://github.com/dasmig/country-generator), [entity](https://github.com/dasmig/entity-generator), [finance](https://github.com/dasmig/finance-generator), [id](https://github.com/dasmig/id-generator), [interest](https://github.com/dasmig/interest-generator), [name](https://github.com/dasmig/name-generator), [occupation](https://github.com/dasmig/occupation-generator), [pet](https://github.com/dasmig/pet-generator), [property](https://github.com/dasmig/property-generator), [relationship](https://github.com/dasmig/relationship-generator) and [trait](https://github.com/dasmig/trait-generator). The release notes list the versions it was tested with. Add
 
 ```cpp
 #include <dasmig/personagen.hpp>
 ```
 
-to the files you want to use it in. Each library finds its data as it does alone (a `resources` folder, or its compiled-in `lite` tier: define `DASMIG_COUNTRY_EMBED`, `DASMIG_CITY_EMBED`, `DASMIG_BIRTH_EMBED`, `DASMIG_BIODATA_EMBED`, `DASMIG_NAME_EMBED`, `DASMIG_INTEREST_EMBED`, `DASMIG_OCCUPATION_EMBED` and `DASMIG_TRAIT_EMBED`, plus `DASMIG_ID_EMBED`, `DASMIG_FINANCE_EMBED`, `DASMIG_PROPERTY_EMBED` and `DASMIG_COMPANY_EMBED` for `identity`, `finance`, `home` and `employer`).
+to the files you want to use it in. Each library finds its data as it does alone (a `resources` folder, or its compiled-in `lite` tier: define `DASMIG_COUNTRY_EMBED`, `DASMIG_CITY_EMBED`, `DASMIG_BIRTH_EMBED`, `DASMIG_BIODATA_EMBED`, `DASMIG_NAME_EMBED`, `DASMIG_INTEREST_EMBED`, `DASMIG_OCCUPATION_EMBED` and `DASMIG_TRAIT_EMBED`, plus `DASMIG_ID_EMBED`, `DASMIG_FINANCE_EMBED`, `DASMIG_PROPERTY_EMBED`, `DASMIG_COMPANY_EMBED` and `DASMIG_PET_EMBED` for `identity`, `finance`, `home`, `employer` and `pets`).
 
 ## Usage
 
@@ -140,6 +142,7 @@ Tested with:
 | [name-generator](https://github.com/dasmig/name-generator) | Culturally appropriate full names |
 | [nickname-generator](https://github.com/dasmig/nickname-generator) | Gamer-style nicknames |
 | [occupation-generator](https://github.com/dasmig/occupation-generator) | Employment status, education and occupation by country, age and sex |
+| [pet-generator](https://github.com/dasmig/pet-generator) | Pets that fit a household and country: species, breed, name, age and microchip |
 | [phone-generator](https://github.com/dasmig/phone-generator) | Phone numbers valid in each country's numbering plan |
 | [property-generator](https://github.com/dasmig/property-generator) | Homes that fit a household: dwelling type, tenure, rooms, size, age and cost |
 | [relationship-generator](https://github.com/dasmig/relationship-generator) | Families around a person: parents, siblings, partners and children |

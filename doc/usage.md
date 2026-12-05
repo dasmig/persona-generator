@@ -48,6 +48,7 @@ int main()
 | `finance` | unset | A `dasmig::finance_request`: also draw the persona's accounts and cards (see <a href="#papers-and-wallet">Papers and Wallet</a>) |
 | `home` | unset | A `dasmig::property_request`: also draw the persona's home and its household's income (see <a href="#home">Home</a>) |
 | `employer` | unset | A `dasmig::company_request`: also draw the company the persona works for (see <a href="#employer">Employer</a>) |
+| `pets` | unset | A `dasmig::household_pets_request`: also draw the household's pets (see <a href="#pets">Pets</a>) |
 
 ```cpp
 dasmig::persona_request request;
@@ -240,6 +241,26 @@ p.employer->domain;      // "erste-stadt.de"
 - **What the persona fills in.** `country`, `reference_date`, `weight` and `occupation_isco`. `isic`, `size`, `employees`, `legal_form`, `incorporated_only`, `place`, `safe` and `weighted` are used as given; `founder_surname` is left to the draw unless you set it.
 - **A work address.** There is no work email in the persona; to write one, take a local part from email-generator and put the employer's domain after the `@`: `email.local + "@" + p.employer->domain`. Leave out the birth year, which a work address does not carry.
 - **Off by default.** The employer draws from its own stream, so the rest of the persona is the same with and without it. Its data is loaded by the first persona that asks; pass your own instance through `psg::sources::company`. The signature combines company-generator's data hash.
+
+## Pets
+
+Set `request.pets` to draw the household's pets with [pet-generator](https://github.com/dasmig/pet-generator): whether it keeps a dog, a cat or another pet, how many, and each one's species, kind, breed, size, sex, neutering, birth date, colour, name and microchip.
+
+```cpp
+persona_request request;
+request.country = "BR";
+request.person_sex = dasmig::sex::female;
+request.ages = dasmig::age_range{.min = 30, .max = 40};
+request.pets = dasmig::household_pets_request{};
+const auto p = psg::instance().get_persona(request, 1);
+p.pets->to_string();          // "BR, city, 1 dog and 1 cat: Shiloh (dog), Charlie (cat)"
+p.pets->pets.at(0).breed;     // the dog's breed, "Mixed breed" or a cross
+```
+
+- **Many keep none.** The household keeps pets at the rates pet-generator measures for its country and area; `p.pets->pets` is then empty, and `pets` is written as `[]` in JSON.
+- **Fits the household.** The city's population sets the area (city, town or rural) and, in a city, its size. With `home`, the dwelling type moves the odds (fewer dogs in flats). With `relations`, the family's household gives the household type, size, children and the reference person's age; without it, the home's type and size where there is a home, and the persona's age as the reference person's unless the persona is under 16 or lives with its parents.
+- **What the persona fills in.** `country`, `place_population`, `reference_date`, and the household fields above. `area`, `language`, `safe` and `weighted` are used as given; `safe` gives every chip the test code 999.
+- **Off by default.** The pets draw from their own stream, so the rest of the persona is the same with and without them. Their data is loaded by the first persona that asks; pass your own instance through `psg::sources::pet`. The signature combines pet-generator's data hash.
 
 ## Migrating to v3
 

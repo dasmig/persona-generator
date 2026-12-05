@@ -32,6 +32,7 @@
 #include <dasmig/interestgen.hpp>
 #include <dasmig/namegen.hpp>
 #include <dasmig/occupationgen.hpp>
+#include <dasmig/petgen.hpp>
 #include <dasmig/propertygen.hpp>
 #include <dasmig/relgen.hpp>
 #include <dasmig/traitgen.hpp>
@@ -140,6 +141,22 @@ struct persona_request
     /// the request. Drawn from its own seed, so the rest of the persona is the
     /// same with and without it.
     std::optional<company_request> employer{}; // NOLINT(readability-redundant-member-init)
+
+    /// @brief Also draw the household's pets (pet-generator): whether it keeps
+    ///        a dog, a cat or another pet, how many, and each pet's species,
+    ///        breed, sex, age, colour, name and microchip. Unset by default,
+    ///        and then nothing about the persona changes.
+    ///
+    /// Its `country`, `place_population` (the city's) and `reference_date` are
+    /// replaced by the persona's; `dwelling_type` by the home's when `home` is
+    /// asked; `household_type`, `household_size` and `children` by the family's
+    /// household when `relations` is asked (else by the home's type and size);
+    /// and `anchor_age` by the persona's age, or the eldest relative's at home
+    /// when the persona is under 16 or lives with its parents (left unset when
+    /// that relative is not known). The rest (`area`, `language`, `safe`,
+    /// `weighted`) is used as given. A household can keep no pets. Drawn from
+    /// its own seed, so the rest of the persona is the same with and without it.
+    std::optional<household_pets_request> pets{}; // NOLINT(readability-redundant-member-init)
 };
 
 /// @brief Return type for persona generation.
@@ -164,6 +181,7 @@ class persona
     std::optional<dasmig::finance> wallet{};  ///< Bank accounts and payment cards; set only when `persona_request::finance` was. // NOLINT(readability-redundant-member-init)
     std::optional<dasmig::property> home{};   ///< The home; set only when `persona_request::home` was. // NOLINT(readability-redundant-member-init)
     std::optional<dasmig::company> employer{}; ///< The company the persona works for; set only when `persona_request::employer` was and the persona is employed. // NOLINT(readability-redundant-member-init)
+    std::optional<dasmig::household_pets> pets{}; ///< The household's pets, possibly none; set only when `persona_request::pets` was. // NOLINT(readability-redundant-member-init)
     std::optional<core::money> household_income{}; ///< Gross annual earnings of the home's household, which its monthly cost is drawn from; set with `home` when someone in it earns. // NOLINT(readability-redundant-member-init)
 
     /// @brief Retrieve the random seed used to generate this persona.
@@ -175,8 +193,8 @@ class persona
     /// @return The replay signature; `data` combines the data hashes of the
     ///         eight libraries and the request, and id-generator's,
     ///         finance-generator's, property-generator's and
-    ///         relationship-generator's, and company-generator's for a
-    ///         persona with those parts.
+    ///         relationship-generator's, company-generator's and
+    ///         pet-generator's for a persona with those parts.
     [[nodiscard]] const core::seed_signature& signature() const
     {
         return _signature;
@@ -208,8 +226,9 @@ class persona
     /// (`country`, `city`, `birth`, `biodata`, `personality`, `interest`,
     /// `occupation`), next to `name`, `sex`, `age`, `admin1` and `signature`,
     /// and `relatives` (the family), `identity`, `finance`, and `home` with
-    /// `household_income` when the request asked for them, and `employer` when
-    /// it asked (null when the persona is not employed).
+    /// `household_income` when the request asked for them, `employer` when
+    /// it asked (null when the persona is not employed), and `pets` when it
+    /// asked: an array, possibly empty, of each pet as pet-generator writes it.
     /// @param w Writer positioned where a value is allowed.
     void to_json(core::json_writer& w) const
     {
@@ -264,6 +283,12 @@ class persona
         {
             w.key("employer");
             w.value(nullptr); // asked for, and the persona is not employed
+        }
+        if (pets)
+        {
+            w.key("pets").begin_array();
+            for (const auto& pet : pets->pets) pet.to_json(w);
+            w.end_array();
         }
         w.key("signature");
         _signature.to_json(w);
@@ -340,6 +365,7 @@ class psg
         fng* finance{nullptr};  ///< Accounts and cards, for persona_request::finance; null uses fng::instance(), loaded when a persona first asks.
         pty* property{nullptr}; ///< Homes, for persona_request::home; null uses pty::instance(), loaded when a persona first asks.
         cpg* company{nullptr};  ///< Employers, for persona_request::employer; null uses cpg::instance(), loaded when a persona first asks.
+        ptg* pet{nullptr};      ///< Pets, for persona_request::pets; null uses ptg::instance(), loaded when a persona first asks.
     };
 
     /// @brief Draws from the singletons of the eight libraries.
@@ -499,6 +525,7 @@ class psg
         if (request.finance) add_finance_(*request.finance, request, named, p, call_seed);
         if (request.home) add_home_(*request.home, request, named, p, call_seed);
         if (request.employer) add_employer_(*request.employer, request, p, call_seed);
+        if (request.pets) add_pets_(*request.pets, request, p, call_seed);
         return p;
     }
 
@@ -758,6 +785,69 @@ class psg
         }
         p._signature.data = core::hash_combine(p._signature.data, source.data_hash());
         p._signature.data = core::hash_combine(p._signature.data, _from.relationship->data_hash());
+    }
+
+    // The household's pets: the persona's country and city, the home's
+    // dwelling, and the family's household (else the home's) where known.
+    void add_pets_(household_pets_request pr, const persona_request& request, persona& p,
+                   std::uint64_t call_seed) const
+    {
+        const ptg& source = _from.pet != nullptr ? *_from.pet : ptg::instance();
+        pr.country = p.country_info.cca2;
+        pr.place_population = p.city_info.population;
+        pr.reference_date = request.reference_date;
+        std::optional<unsigned> anchor;
+        if (p.home) pr.dwelling_type = std::string{to_string(p.home->type)};
+        if (p.relatives && p.relatives->home)
+        {
+            const auto& household = *p.relatives->home;
+            std::uint8_t children = 0;
+            unsigned eldest = 0;
+            for (const auto id : household.members)
+            {
+                const auto age = p.relatives->members.at(id).age;
+                if (age < 18) ++children;
+                eldest = std::max<unsigned>(eldest, age);
+            }
+            pr.household_type = std::string{household_type_name(household.type)};
+            if (household.type == household_type::other) pr.household_size.reset();
+            else pr.household_size = static_cast<std::uint8_t>(std::min<std::size_t>(household.members.size(), 255));
+            pr.children = children;
+            const bool elder = p.age() < 16 || household.type == household_type::with_parents;
+            anchor = elder ? eldest : p.age();
+        }
+        else
+        {
+            if (p.home)
+            {
+                pr.household_type = p.home->household_type;
+                pr.household_size = p.home->household_size;
+            }
+            const bool with_parents = p.home && p.home->household_type == "with_parents";
+            if (p.age() >= 16 && !with_parents) anchor = p.age();
+        }
+        if (anchor) pr.anchor_age = static_cast<std::uint8_t>(std::clamp<unsigned>(*anchor, 16, 110));
+        else pr.anchor_age.reset();
+
+        const auto seed = core::rng{call_seed}.split("pets").seed();
+        // A household pet-generator cannot take as it is (a couple of three, more
+        // children than members) loses its type, then its size, then its children.
+        while (true)
+        {
+            try
+            {
+                p.pets = source.get_household_pets(pr, seed);
+                break;
+            }
+            catch (const std::invalid_argument&)
+            {
+                if (pr.household_type) pr.household_type.reset();
+                else if (pr.household_size) pr.household_size.reset();
+                else if (pr.children) pr.children.reset();
+                else throw;
+            }
+        }
+        p._signature.data = core::hash_combine(p._signature.data, source.data_hash());
     }
 
     // The company a working persona is employed by: the industry follows the
