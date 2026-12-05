@@ -139,6 +139,14 @@ export interface PersonaRequest {
    */
   employer?: boolean;
   /**
+   * Add `pets`, the household's pets (pet-generator): whether it keeps a dog, a cat or another pet,
+   * how many, and each one's species, kind, breed, size, sex, neutering, birth date, colour, name and
+   * microchip. The household is the persona's country and city, the home's dwelling type with `home`,
+   * and the family's household with `relations`; it may keep none (an empty array). With `safe`, chips
+   * carry the test code 999. Unset, nothing about the persona changes.
+   */
+  pets?: boolean;
+  /**
    * The call seed, a 64-bit unsigned integer: a bigint, a non-negative safe integer, or a string
    * of 1-16 **hexadecimal** digits with an optional `0x` (so `'42'` is 0x42, not 42), the form of
    * `signature.seed`. Unset draws a random one. The same seed, request and data give the same persona.
@@ -355,6 +363,52 @@ export interface Home {
   signature: Signature;
 }
 
+/** A microchip, as pet-generator writes it. */
+export interface Microchip {
+  /** 15 digits: the 3-digit prefix and a 12-digit number. */
+  code: string;
+  /** ISO 3166-1 numeric (756), an ICAR manufacturer code (985), 900 (shared) or 999 (test, with `safe`). */
+  prefix: number;
+  prefix_kind: 'country' | 'manufacturer' | 'shared' | 'test';
+  /** YYYY-MM-DD. */
+  implanted: string;
+  /** True with `safe`: the test code no animal may carry. */
+  reserved: boolean;
+}
+
+/** A pet, as pet-generator writes it. */
+export interface Pet {
+  country_code: string;
+  area: 'city' | 'town' | 'rural';
+  species: 'dog' | 'cat' | 'bird' | 'small_mammal' | 'fish' | 'reptile';
+  /** `dog`, `cat`, or the kind of a smaller pet (`rabbit`, `budgerigar`, `freshwater_aquarium`). */
+  kind: string;
+  /** English breed name (`Labrador Retriever`, `Labradoodle`, `Mixed breed`); empty for the smaller pets. */
+  breed: string;
+  /** The breed's stable key, `mixed` or `cross`; empty for the smaller pets. */
+  breed_key: string;
+  /** A cross's second breed. */
+  second_breed: string | null;
+  /** A cross's common name (`Labradoodle`), where it has one. */
+  cross_name: string | null;
+  /** The FCI standard number. */
+  fci: number | null;
+  /** Dogs only. */
+  size: 'toy' | 'small' | 'medium' | 'large' | 'giant' | null;
+  sex: Sex;
+  /** Dogs and cats; false for the other groups. */
+  neutered: boolean;
+  /** YYYY-MM-DD. */
+  birth_date: string;
+  age: number;
+  /** The library's colour vocabulary (`black_tan`); empty for the smaller pets. */
+  colour: string;
+  name: string;
+  chip: Microchip | null;
+  evidence: 'measured' | 'curated' | 'modelled';
+  signature: Signature;
+}
+
 /** A company, as company-generator writes it. */
 export interface Company {
   country_code: string;
@@ -406,6 +460,8 @@ export interface Persona {
   household_income?: Money | null;
   /** Only with `employer`: as company-generator writes it, or null when the persona is not employed. */
   employer?: Company | null;
+  /** Only with `pets`: the household's pets, as pet-generator writes each one; empty when it keeps none. */
+  pets?: Pet[];
   /** `generate({ ...request, seed: persona.signature.seed })` replays this persona. */
   signature: Signature;
 }
@@ -428,8 +484,10 @@ export interface PersonaGenerator {
   readonly propertyDataHash: string;
   /** relationship-generator's data hash, combined after property-generator's for a persona with `home`. */
   readonly relationshipDataHash: string;
-  /** company-generator's data hash, combined last into the signature of a persona with `employer`. */
+  /** company-generator's data hash, combined into the signature of a persona with `employer`. */
   readonly companyDataHash: string;
+  /** pet-generator's data hash, combined last into the signature of a persona with `pets`. */
+  readonly petDataHash: string;
   /** The library versions (git tags) this module was built from. */
   readonly versions: Readonly<Record<string, string>>;
   /**

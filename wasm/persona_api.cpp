@@ -139,6 +139,16 @@ void add_employer(dasmig::persona_request& request, int employer, int safe)
     request.employer = c;
 }
 
+// The pets the C API's flag asks for: the household's, with the test chip code
+// when `safe` is on.
+void add_pets(dasmig::persona_request& request, int pets, int safe)
+{
+    if (pets == 0) return;
+    dasmig::household_pets_request r;
+    r.safe = safe != 0;
+    request.pets = r;
+}
+
 // The request the C API's string and number arguments describe; "" and -1
 // leave a choice to the generator. `relations` is the family: "" for none,
 // otherwise "up,down,flags" with the generations above and below (0 to 2) and
@@ -148,7 +158,7 @@ dasmig::persona_request make_request(const char* country, const char* sex, int a
                                      const char* documents, int finance, const char* accounts, const char* cards,
                                      const char* card_numbers, const char* network, int safe, int home,
                                      const char* home_type, const char* home_tenure, const char* home_area,
-                                     int employer)
+                                     int employer, int pets)
 {
     dasmig::persona_request request;
     if (*country != '\0') request.country = country;
@@ -193,6 +203,7 @@ dasmig::persona_request make_request(const char* country, const char* sex, int a
     add_parts(request, identity, documents, finance, accounts, cards, card_numbers, network, safe);
     add_home(request, home, home_type, home_tenure, home_area);
     add_employer(request, employer, safe);
+    add_pets(request, pets, safe);
     return request;
 }
 
@@ -229,6 +240,9 @@ extern "C"
 /// @param employer Non-zero to add the company the persona works for
 ///        (persona_request::employer), under `employer`; null for a persona who
 ///        is not employed. `safe` makes its numbers and domain safe too.
+/// @param pets Non-zero to add the household's pets (persona_request::pets),
+///        under `pets`, an array that may be empty. `safe` gives their chips
+///        the test code 999.
 /// @param seed 1 to 16 hexadecimal digits, or "" for a random seed (the
 ///        persona's signature has the seed that replays it).
 EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_generate(const char* country, const char* sex, int age_min,
@@ -237,14 +251,15 @@ EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_generate(const char* country, co
                                                          int finance, const char* accounts, const char* cards,
                                                          const char* card_numbers, const char* network, int safe,
                                                          int home, const char* home_type, const char* home_tenure,
-                                                         const char* home_area, int employer, const char* seed)
+                                                         const char* home_area, int employer, int pets,
+                                                         const char* seed)
 {
     try
     {
         load_once();
         const auto request = make_request(country, sex, age_min, age_max, traits, reference_date, relations, identity,
                                           documents, finance, accounts, cards, card_numbers, network, safe, home,
-                                          home_type, home_tenure, home_area, employer);
+                                          home_type, home_tenure, home_area, employer, pets);
 
         auto& generator = dasmig::psg::instance();
         return reply(*seed == '\0' ? generator.get_persona(request).to_json()
@@ -271,7 +286,7 @@ EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_generate_batch(const char* count
                                                                const char* card_numbers, const char* network, int safe,
                                                                int home, const char* home_type,
                                                                const char* home_tenure, const char* home_area,
-                                                               int employer, const char* seed,
+                                                               int employer, int pets, const char* seed,
                                                                double first, int count)
 {
     try
@@ -279,7 +294,7 @@ EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_generate_batch(const char* count
         load_once();
         const auto request = make_request(country, sex, age_min, age_max, traits, reference_date, relations, identity,
                                           documents, finance, accounts, cards, card_numbers, network, safe, home,
-                                          home_type, home_tenure, home_area, employer);
+                                          home_type, home_tenure, home_area, employer, pets);
         if (*seed == '\0') throw std::invalid_argument("a batch needs a seed");
         if (count < 0) throw std::invalid_argument("count must not be negative");
         if (!(first >= 0.0 && first <= 9007199254740991.0) || first != std::floor(first))
@@ -302,9 +317,9 @@ EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_generate_batch(const char* count
 /// @brief What this module can generate: the supported countries, the trait
 ///        catalogue's size (the most traits a request can ask for), the
 ///        hash of the eight libraries' data, and id-generator's,
-///        finance-generator's, property-generator's, relationship-generator's
-///        and company-generator's, combined in that order into the signature
-///        of a persona with those parts.
+///        finance-generator's, property-generator's, relationship-generator's,
+///        company-generator's and pet-generator's, combined in that order into
+///        the signature of a persona with those parts.
 EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_info()
 {
     try
@@ -321,6 +336,7 @@ EMSCRIPTEN_KEEPALIVE const char* dasmig_persona_info()
             .field("property_data", hex(dasmig::pty::instance().data_hash()))
             .field("relationship_data", hex(dasmig::relg::instance().data_hash()))
             .field("company_data", hex(dasmig::cpg::instance().data_hash()))
+            .field("pet_data", hex(dasmig::ptg::instance().data_hash()))
             .end_object();
         return reply(w.str());
     }
